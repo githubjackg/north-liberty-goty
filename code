@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pixel Anime RPG</title>
+<style>
+    body {
+        margin: 0;
+        background: black;
+        overflow: hidden;
+        image-rendering: pixelated;
+        font-family: monospace;
+    }
+    canvas {
+        display: block;
+        margin: auto;
+        background: #000;
+    }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="960" height="540"></canvas>
+
+<script>
+/* ===========================
+   CORE SETUP
+=========================== */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+let lastTime = 0;
+
+/* ===========================
+   GAME STATE
+=========================== */
+const GAME_STATE = {
+    CUTSCENE: "cutscene",
+    PLAYING: "playing",
+    INVENTORY: "inventory"
+};
+
+let gameState = GAME_STATE.CUTSCENE;
+
+/* ===========================
+   INPUT
+=========================== */
+const keys = {};
+window.addEventListener("keydown", e => keys[e.key] = true);
+window.addEventListener("keyup", e => keys[e.key] = false);
+
+/* ===========================
+   CAMERA
+=========================== */
+const camera = {
+    x: 0,
+    y: 0
+};
+
+/* ===========================
+   PLAYER
+=========================== */
+const player = {
+    x: 200,
+    y: 300,
+    w: 32,
+    h: 48,
+    speed: 200,
+    hp: 100,
+    attacking: false,
+    attackTimer: 0,
+    inventory: ["Sword", "Potion"]
+};
+
+/* ===========================
+   ENEMY
+=========================== */
+const enemies = [
+    {
+        x: 500,
+        y: 320,
+        w: 32,
+        h: 48,
+        hp: 50,
+        speed: 80
+    }
+];
+
+/* ===========================
+   PARALLAX BACKGROUND
+=========================== */
+const backgroundLayers = [
+    { speed: 0.2, color: "#0b1c2d" },
+    { speed: 0.5, color: "#123456" },
+    { speed: 1.0, color: "#1f3b4d" }
+];
+
+/* ===========================
+   CUTSCENES (ANIME STYLE)
+=========================== */
+const cutscene = {
+    index: 0,
+    panels: [
+        {
+            bg: "#1b1b2f",
+            text: "The world ended quietly."
+        },
+        {
+            bg: "#16213e",
+            text: "Cities fell. Gods vanished."
+        },
+        {
+            bg: "#0f3460",
+            text: "But you survived."
+        }
+    ]
+};
+
+/* ===========================
+   UPDATE
+=========================== */
+function update(dt) {
+
+    if (gameState === GAME_STATE.PLAYING) {
+        // Movement
+        if (keys["ArrowLeft"]) player.x -= player.speed * dt;
+        if (keys["ArrowRight"]) player.x += player.speed * dt;
+        if (keys["ArrowUp"]) player.y -= player.speed * dt;
+        if (keys["ArrowDown"]) player.y += player.speed * dt;
+
+        // Attack
+        if (keys["z"] && !player.attacking) {
+            player.attacking = true;
+            player.attackTimer = 0.3;
+        }
+
+        if (player.attacking) {
+            player.attackTimer -= dt;
+            if (player.attackTimer <= 0) {
+                player.attacking = false;
+            }
+        }
+
+        // Inventory
+        if (keys["i"]) {
+            gameState = GAME_STATE.INVENTORY;
+        }
+
+        // Enemy AI
+        enemies.forEach(e => {
+            const dx = player.x - e.x;
+            const dy = player.y - e.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < 300) {
+                e.x += (dx / dist) * e.speed * dt;
+                e.y += (dy / dist) * e.speed * dt;
+            }
+
+            // Damage
+            if (player.attacking && rectsOverlap(player, e)) {
+                e.hp -= 30;
+            }
+        });
+
+        // Camera follow
+        camera.x = player.x - WIDTH / 2;
+        camera.y = player.y - HEIGHT / 2;
+    }
+
+    // Inventory exit
+    if (gameState === GAME_STATE.INVENTORY && keys["Escape"]) {
+        gameState = GAME_STATE.PLAYING;
+    }
+
+    // Cutscene advance
+    if (gameState === GAME_STATE.CUTSCENE && keys["Enter"]) {
+        cutscene.index++;
+        if (cutscene.index >= cutscene.panels.length) {
+            gameState = GAME_STATE.PLAYING;
+        }
+    }
+}
+
+/* ===========================
+   DRAW
+=========================== */
+function draw() {
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    if (gameState === GAME_STATE.CUTSCENE) {
+        drawCutscene();
+        return;
+    }
+
+    // Background
+    backgroundLayers.forEach(layer => {
+        ctx.fillStyle = layer.color;
+        ctx.fillRect(
+            -camera.x * layer.speed,
+            -camera.y * layer.speed,
+            WIDTH * 2,
+            HEIGHT * 2
+        );
+    });
+
+    ctx.save();
+    ctx.translate(-camera.x, -camera.y);
+
+    // Player
+    ctx.fillStyle = player.attacking ? "orange" : "cyan";
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    // Enemy
+    enemies.forEach(e => {
+        if (e.hp > 0) {
+            ctx.fillStyle = "crimson";
+            ctx.fillRect(e.x, e.y, e.w, e.h);
+        }
+    });
+
+    ctx.restore();
+
+    if (gameState === GAME_STATE.INVENTORY) {
+        drawInventory();
+    }
+}
+
+/* ===========================
+   CUTSCENE DRAW
+=========================== */
+function drawCutscene() {
+    const panel = cutscene.panels[cutscene.index];
+    ctx.fillStyle = panel.bg;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    ctx.fillStyle = "white";
+    ctx.font = "32px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(panel.text, WIDTH / 2, HEIGHT / 2);
+
+    ctx.font = "16px monospace";
+    ctx.fillText("Press ENTER", WIDTH / 2, HEIGHT - 40);
+}
+
+/* ===========================
+   INVENTORY UI
+=========================== */
+function drawInventory() {
+    ctx.fillStyle = "rgba(0,0,0,0.85)";
+    ctx.fillRect(100, 50, WIDTH - 200, HEIGHT - 100);
+
+    ctx.strokeStyle = "white";
+    ctx.strokeRect(100, 50, WIDTH - 200, HEIGHT - 100);
+
+    ctx.fillStyle = "white";
+    ctx.font = "20px monospace";
+    ctx.fillText("INVENTORY", WIDTH / 2, 90);
+
+    player.inventory.forEach((item, i) => {
+        ctx.fillText(item, 140, 140 + i * 30);
+    });
+
+    ctx.font = "14px monospace";
+    ctx.fillText("ESC to close", WIDTH / 2, HEIGHT - 80);
+}
+
+/* ===========================
+   UTIL
+=========================== */
+function rectsOverlap(a, b) {
+    return a.x < b.x + b.w &&
+           a.x + a.w > b.x &&
+           a.y < b.y + b.h &&
+           a.y + a.h > b.y;
+}
+
+/* ===========================
+   GAME LOOP
+=========================== */
+function loop(timestamp) {
+    const dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
